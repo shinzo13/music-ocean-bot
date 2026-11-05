@@ -94,3 +94,16 @@ def test_track_falls_back_to_art_name():
         "DURATION": "200",
     })
     assert track.artist_name == "Solo"
+
+
+def test_track_falls_back_to_art_name_when_contributors_is_an_empty_list():
+    track = DeezerTrack.from_dict({
+        "SNG_ID": "1",
+        "SNG_TITLE": "T",
+        "ALB_ID": "10",
+        "TRACK_TOKEN": "tok",
+        "ART_NAME": "A",
+        "DURATION": "100",
+        "SNG_CONTRIBUTORS": [],
+    })
+    assert track.artist_name == "A"
