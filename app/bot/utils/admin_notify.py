@@ -37,7 +37,7 @@ def _format(engine: Engine, artist_name: str, title: str, entity_id: int | str,
     )
 
 
-async def _broadcast(bot: Bot, admins: list[int], text: str) -> None:
+async def notify_admins(bot: Bot, admins: list[int], text: str) -> None:
     for admin_id in admins:
         try:
             await bot.send_message(admin_id, text)
@@ -54,7 +54,7 @@ async def notify_admins_track(
         track_id: int | str,
         user: User | Chat
 ) -> None:
-    await _broadcast(bot, admins, _format(engine, artist_name, title, track_id, user))
+    await notify_admins(bot, admins, _format(engine, artist_name, title, track_id, user))
 
 
 async def notify_admins_group(
@@ -69,4 +69,4 @@ async def notify_admins_group(
 ) -> None:
     # one notification for the whole album/playlist — id is the album/playlist
     # id, so it must not be labelled "Track ID"
-    await _broadcast(bot, admins, _format(engine, artist_name, title, entity_id, user, id_label))
+    await notify_admins(bot, admins, _format(engine, artist_name, title, entity_id, user, id_label))

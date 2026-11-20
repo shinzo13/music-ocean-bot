@@ -1,7 +1,7 @@
 import asyncio
 import json
 import re
-from typing import Optional
+from typing import Awaitable, Callable, Optional
 
 from aiohttp import ClientSession, ClientResponseError
 
@@ -25,10 +25,13 @@ class DeezerClient(BaseEngineClient):
             self,
             login: str,
             password: str,
-            proxies: dict[str, str] = None  # TODO
+            proxies: dict[str, str] = None,  # TODO
+            on_auth_lost: Optional[Callable[[], Awaitable[None]]] = None
     ):
         self.login = login
         self.password = password
+        self.on_auth_lost = on_auth_lost
+        self.auth_lost = False
 
         self.session = None
         self.arl = None
@@ -51,10 +54,27 @@ class DeezerClient(BaseEngineClient):
         await self._refresh_license_token()
 
     async def _refresh_license_token(self):
-        options = (await (await self.session.get(
+        user = (await (await self.session.get(
             USERDATA_URL
-        )).json())['results']['USER']['OPTIONS']
-        self.license_token = options['license_token']
+        )).json())['results']['USER']
+        self.license_token = user['OPTIONS']['license_token']
+        await self._check_auth(int(user.get('USER_ID') or 0))
+
+    async def _check_auth(self, user_id: int):
+        # a dead arl is not an error to deezer: it quietly answers as a guest,
+        # whose license token gets 403 on every track
+        if user_id:
+            self.auth_lost = False
+            return
+        logger.error("deezer no longer accepts the arl and answers as a guest, put a fresh one into DEV__ARL")
+        if self.auth_lost:
+            return
+        self.auth_lost = True
+        if self.on_auth_lost:
+            try:
+                await self.on_auth_lost()
+            except Exception as e:
+                logger.warning(f"could not report the lost deezer auth: {e}")
 
     async def _api_request(
             self,
@@ -198,6 +218,9 @@ class DeezerClient(BaseEngineClient):
         try:
             return await self._request_track_url(track_token)
         except ClientResponseError as e:
+            if e.status == 403:
+                # the arl may have died since the last check
+                await self._refresh_license_token()
             if e.status != 401:
                 raise
         # the license token goes stale long before the arl does: get_url starts

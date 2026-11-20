@@ -3,6 +3,7 @@ from typing import AsyncIterator
 from dishka import Provider, Scope, provide
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
+from app.bot.utils.admin_notify import notify_admins
 from app.config.settings import settings
 from app.database.core import create_engine, create_session_factory
 from app.database.repositories import UserRepository, TrackRepository, DynamicSettingsRepository
@@ -20,9 +21,17 @@ class TelegramMusicOceanClientProvider(Provider):
             watermark=settings.local.watermark
         )
 
+        async def report_deezer_auth_lost():
+            await notify_admins(
+                musicocean.main, settings.telegram.admins,
+                "🔴 <b>Deezer</b>: the ARL is dead, deezer answers as a guest and every download fails.\n"
+                "Put a fresh one into <code>DEV__ARL</code> and restart the bot."
+            )
+
         await musicocean.setup_deezer(
             login=settings.deezer.login.get_secret_value(),
-            password=settings.deezer.password.get_secret_value()
+            password=settings.deezer.password.get_secret_value(),
+            on_auth_lost=report_deezer_auth_lost
         )
 
         await musicocean.setup_soundcloud()

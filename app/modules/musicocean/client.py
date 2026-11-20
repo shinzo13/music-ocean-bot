@@ -1,4 +1,4 @@
-from typing import Optional
+from typing import Awaitable, Callable, Optional
 
 from app.modules.musicocean.engines import DeezerClient
 from app.modules.musicocean.engines.deezer.models import (
@@ -44,10 +44,16 @@ class MusicOceanClient:
 
         self.lastfm: Optional[LastFMClient] = None
 
-    async def setup_deezer(self, login: str, password: str) -> None:
+    async def setup_deezer(
+            self,
+            login: str,
+            password: str,
+            on_auth_lost: Optional[Callable[[], Awaitable[None]]] = None
+    ) -> None:
         self.deezer = DeezerClient(
             login=login,
-            password=password
+            password=password,
+            on_auth_lost=on_auth_lost
         )
         await self.deezer.setup()
 
