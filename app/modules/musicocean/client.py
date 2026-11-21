@@ -48,11 +48,15 @@ class MusicOceanClient:
             self,
             login: str,
             password: str,
+            saved_arls: Optional[list[str]] = None,
+            on_arl_renewed: Optional[Callable[[str], Awaitable[None]]] = None,
             on_auth_lost: Optional[Callable[[], Awaitable[None]]] = None
     ) -> None:
         self.deezer = DeezerClient(
             login=login,
             password=password,
+            saved_arls=saved_arls,
+            on_arl_renewed=on_arl_renewed,
             on_auth_lost=on_auth_lost
         )
         await self.deezer.setup()

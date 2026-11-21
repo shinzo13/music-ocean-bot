@@ -40,6 +40,7 @@ STATEMENTS = [
        SET settings = jsonb_set(settings::jsonb, '{admin_download_notifications}', 'true'::jsonb)::json
        WHERE is_admin = true
          AND NOT (settings::jsonb ? 'admin_download_notifications')""",
+    "ALTER TABLE dynamic_settings ADD COLUMN IF NOT EXISTS deezer_arl varchar",
 ]
 
 

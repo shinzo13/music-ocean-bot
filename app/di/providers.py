@@ -13,7 +13,10 @@ from app.modules.musicocean_tg import TelegramMusicOceanClient
 
 class TelegramMusicOceanClientProvider(Provider):
     @provide(scope=Scope.APP)
-    async def provide_deezer_client(self) -> AsyncIterator[TelegramMusicOceanClient]:
+    async def provide_deezer_client(
+            self,
+            session_factory: async_sessionmaker[AsyncSession]
+    ) -> AsyncIterator[TelegramMusicOceanClient]:
         musicocean = TelegramMusicOceanClient(
             channel_id=settings.telegram.channel_id,
             bot_token=settings.bot.token.get_secret_value(),
@@ -21,16 +24,32 @@ class TelegramMusicOceanClientProvider(Provider):
             watermark=settings.local.watermark
         )
 
+        async with session_factory() as session:
+            dynamic = await DynamicSettingsRepository(session).get()
+        renewed_arl = dynamic.deezer_arl if dynamic else None
+
+        async def save_deezer_arl(arl: str):
+            async with session_factory() as session:
+                await DynamicSettingsRepository(session).update(deezer_arl=arl)
+            await notify_admins(
+                musicocean.main, settings.telegram.admins,
+                "🟢 <b>Deezer</b>: the ARL had died, logged in again and got a fresh one."
+            )
+
         async def report_deezer_auth_lost():
             await notify_admins(
                 musicocean.main, settings.telegram.admins,
-                "🔴 <b>Deezer</b>: the ARL is dead, deezer answers as a guest and every download fails.\n"
-                "Put a fresh one into <code>DEV__ARL</code> and restart the bot."
+                "🔴 <b>Deezer</b>: the ARL is dead and logging in again failed, every download fails.\n"
+                "Check <code>DEEZER__LOGIN</code>/<code>DEEZER__PASSWORD</code> or put a fresh ARL "
+                "into <code>DEV__ARL</code> and restart the bot."
             )
 
         await musicocean.setup_deezer(
             login=settings.deezer.login.get_secret_value(),
             password=settings.deezer.password.get_secret_value(),
+            # the one renewed by the bot is newer than the one in .env
+            saved_arls=[renewed_arl, settings.dev.arl],
+            on_arl_renewed=save_deezer_arl,
             on_auth_lost=report_deezer_auth_lost
         )
 

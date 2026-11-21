@@ -31,5 +31,5 @@ class DynamicSettingsRepository:
 
         await self.session.commit()
         await self.session.refresh(config)
-        logger.info(f"Updated dynamic config: {kwargs}")
+        logger.info(f"Updated dynamic config: {list(kwargs)}")
         return config

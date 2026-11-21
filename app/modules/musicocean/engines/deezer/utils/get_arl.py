@@ -1,42 +1,46 @@
-# from playwright.async_api import async_playwright
+import hashlib
 
-from app.config.log import get_logger
-from app.config.settings import settings
+from aiohttp import ClientSession
 
-logger = get_logger(__name__)
+from app.modules.musicocean.engines.deezer.constants import USERAGENT
+
+# deezer's own oauth app for hisense tvs: unlike the web login it takes the
+# password without a captcha, and its token can be traded for an arl
+OAUTH_APP_ID = "447462"
+OAUTH_SALT = "a83bf7f38ad2f137e444727cfc3775cf"
+OAUTH_SID_URL = "https://connect.deezer.com/oauth/auth.php"
+OAUTH_LOGIN_URL = "https://connect.deezer.com/oauth/user_auth.php"
+GET_ARL_URL = "https://www.deezer.com/ajax/gw-light.php"
 
 
-async def get_arl(email, password) -> str:
-    logger.info("Getting Deezer ARL cookie via Playwright..")
+def _md5(value: str) -> str:
+    return hashlib.md5(value.encode()).hexdigest()
 
-    if settings.dev.enabled:
-        # ZAGLUSHKA
-        logger.info("Using saved ARL cookie (dev mode)")
-        return settings.dev.arl
-    raise
-    # async with async_playwright() as p:
-    #     browser = await p.firefox.launch(headless=True)
-    #     logger.debug("Launched browser")
-    #     context = await browser.new_context()
-    #     page = await context.new_page()
-    #     await page.goto("https://account.deezer.com/login/")
-    #     await page.wait_for_load_state("networkidle")
-    #     logger.debug("Page loaded")
-    #     await page.evaluate('document.getElementById("cookie-banner-deezer")?.remove()')
-    #     await page.fill('input[id="email"]', email)
-    #     await page.fill('input[id="password"]', password)
-    #     await page.click('button[type="submit"]')
-    #     await page.wait_for_load_state("networkidle")
-    #     logger.debug("Submitted credentials")
-    #     await asyncio.sleep(1)
-    #     cookies = await context.cookies()
-    #     arl_cookie = None
-    #     for cookie in cookies:
-    #         if cookie['name'] == 'arl':
-    #             arl_cookie = cookie['value']
-    #             break
-    #     await browser.close()
-    #     if arl_cookie:
-    #         logger.info("Successfully fetched ARL cookie")
-    #         return arl_cookie
-    #     raise Exception("Error getting arl cookie")  # TODO exception class
+
+async def get_arl(email: str, password: str) -> str:
+    password = _md5(password)
+    async with ClientSession(headers={"User-Agent": USERAGENT}, raise_for_status=True) as session:
+        # only for the session cookie the login checks
+        async with session.get(OAUTH_SID_URL):
+            pass
+        async with session.get(OAUTH_LOGIN_URL, params={
+            "app_id": OAUTH_APP_ID,
+            "login": email,
+            "password": password,
+            "hash": _md5(OAUTH_APP_ID + email + password + OAUTH_SALT),
+        }) as resp:
+            access_token = (await resp.json(content_type=None)).get("access_token")
+        if not access_token:
+            raise ValueError("deezer did not accept the login and password")
+
+        async with session.post(
+                GET_ARL_URL,
+                params={"method": "user.getArl", "input": "3", "api_version": "1.0", "api_token": ""},
+                json={},
+                headers={"Authorization": f"Bearer {access_token}"}
+        ) as resp:
+            results = (await resp.json(content_type=None)).get("results")
+    arl = results.get("arl") if isinstance(results, dict) else results
+    if not arl:
+        raise ValueError("deezer gave a token but no arl for it")
+    return arl

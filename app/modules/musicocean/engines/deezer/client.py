@@ -1,6 +1,7 @@
 import asyncio
 import json
 import re
+import time
 from typing import Awaitable, Callable, Optional
 
 from aiohttp import ClientSession, ClientResponseError
@@ -21,52 +22,95 @@ logger = get_logger(__name__)
 
 
 class DeezerClient(BaseEngineClient):
+    # logging in for a new arl is the one call deezer could block us for, so
+    # the saved arls go first and a login happens at most once in this window
+    LOGIN_COOLDOWN = 3600
+
     def __init__(
             self,
             login: str,
             password: str,
+            saved_arls: Optional[list[str]] = None,
             proxies: dict[str, str] = None,  # TODO
+            on_arl_renewed: Optional[Callable[[str], Awaitable[None]]] = None,
             on_auth_lost: Optional[Callable[[], Awaitable[None]]] = None
     ):
         self.login = login
         self.password = password
+        self.saved_arls = list(dict.fromkeys(a for a in saved_arls or [] if a))
+        self.on_arl_renewed = on_arl_renewed
         self.on_auth_lost = on_auth_lost
         self.auth_lost = False
 
         self.session = None
         self.arl = None
         self.license_token = None
+        self._login_lock = asyncio.Lock()
+        self._last_login: Optional[float] = None
 
     async def setup(self):
-        self.arl = await get_arl(
-            self.login,
-            self.password,
-        )
         self.session = ClientSession(
-            cookies={
-                'arl': self.arl,
-                'comeback': '1'
-            },
             headers=HEADERS,
             raise_for_status=True
         )
+        for arl in self.saved_arls:
+            self._use_arl(arl)
+            if await self._load_user():
+                self.auth_lost = False
+                return
+        await self._renew_arl()
 
-        await self._refresh_license_token()
+    def _use_arl(self, arl: str):
+        self.arl = arl
+        # cookies a guest session picked up must not outlive its arl
+        self.session.cookie_jar.clear()
+        self.session.cookie_jar.update_cookies({'arl': arl, 'comeback': '1'})
 
-    async def _refresh_license_token(self):
-        user = (await (await self.session.get(
-            USERDATA_URL
-        )).json())['results']['USER']
+    async def _load_user(self) -> bool:
+        async with self.session.get(USERDATA_URL) as resp:
+            user = (await resp.json())['results']['USER']
         self.license_token = user['OPTIONS']['license_token']
-        await self._check_auth(int(user.get('USER_ID') or 0))
-
-    async def _check_auth(self, user_id: int):
         # a dead arl is not an error to deezer: it quietly answers as a guest,
         # whose license token gets 403 on every track
-        if user_id:
+        return bool(int(user.get('USER_ID') or 0))
+
+    async def _refresh_license_token(self):
+        if await self._load_user():
             self.auth_lost = False
             return
-        logger.error("deezer no longer accepts the arl and answers as a guest, put a fresh one into DEV__ARL")
+        await self._renew_arl()
+
+    async def _renew_arl(self):
+        async with self._login_lock:
+            # another download may have renewed it while this one waited
+            if self.arl and await self._load_user():
+                return
+            if self._last_login is not None and time.monotonic() - self._last_login < self.LOGIN_COOLDOWN:
+                await self._report_auth_lost()
+                return
+            self._last_login = time.monotonic()
+
+            logger.warning("deezer answers as a guest, logging in for a fresh arl")
+            try:
+                arl = await get_arl(self.login, self.password)
+            except Exception as e:
+                logger.error(f"deezer login failed: {e!r}")
+                arl = None
+            if arl:
+                self._use_arl(arl)
+                if await self._load_user():
+                    self.auth_lost = False
+                    logger.info("deezer arl renewed")
+                    if self.on_arl_renewed:
+                        try:
+                            await self.on_arl_renewed(arl)
+                        except Exception as e:
+                            logger.warning(f"could not save the renewed deezer arl: {e!r}")
+                    return
+            await self._report_auth_lost()
+
+    async def _report_auth_lost(self):
+        logger.error("deezer answers as a guest and logging in again did not help, put a fresh arl into DEV__ARL")
         if self.auth_lost:
             return
         self.auth_lost = True
@@ -74,7 +118,7 @@ class DeezerClient(BaseEngineClient):
             try:
                 await self.on_auth_lost()
             except Exception as e:
-                logger.warning(f"could not report the lost deezer auth: {e}")
+                logger.warning(f"could not report the lost deezer auth: {e!r}")
 
     async def _api_request(
             self,
