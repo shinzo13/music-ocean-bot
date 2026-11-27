@@ -8,4 +8,4 @@ RUN uv sync --frozen --no-dev
 
 COPY . .
 
-CMD ["uv", "run", "python", "-m", "app"]
+CMD ["sh", "-c", "uv run alembic upgrade head && uv run python -m app"]
