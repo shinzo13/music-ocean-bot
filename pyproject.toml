@@ -8,6 +8,7 @@ dependencies = [
     "aiogram>=3.26.0",
     "aiogram-i18n>=1.5",
     "aiohttp~=3.12.15",
+    "alembic>=1.20.1",
     "asyncpg>=0.31.0",
     "av>=16.1.0",
     "beautifulsoup4>=4.14.3",

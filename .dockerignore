@@ -3,6 +3,8 @@
 
 # Except
 !app
+!alembic
+!alembic.ini
 !pyproject.toml
 !uv.lock
 !assets
