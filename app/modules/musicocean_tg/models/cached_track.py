@@ -13,3 +13,5 @@ class CachedTrack(BaseModel):
     source_engine: Engine | None = None
     source_id: int | str | None = None
     download_speed: float | None = None
+    # served from the file telegram already had
+    from_cache: bool = False

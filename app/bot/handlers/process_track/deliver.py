@@ -9,7 +9,8 @@ from app.bot.utils.save_track import save_track_with_source
 from app.bot.utils.track_ref import TrackRef
 from app.config.log import get_logger
 from app.config.settings import settings
-from app.database.repositories import TrackRepository, UserRepository
+from app.database.models.enums import ServedFrom
+from app.database.repositories import DeliveryRepository, TrackRepository, UserRepository
 from app.modules.musicocean_tg import TelegramMusicOceanClient
 from app.modules.musicocean_tg.client import TrackTooLarge
 
@@ -33,6 +34,7 @@ async def deliver_track(
         musicocean: TelegramMusicOceanClient,
         track_repo: TrackRepository,
         user_repo: UserRepository,
+        delivery_repo: DeliveryRepository,
         i18n: I18nContext,
 ) -> None:
     if inline_message_id in _in_flight:
@@ -40,7 +42,10 @@ async def deliver_track(
         return
     _in_flight.add(inline_message_id)
     try:
-        await _deliver(ref, inline_message_id, requester, bot, musicocean, track_repo, user_repo, i18n)
+        await _deliver(
+            ref, inline_message_id, requester, bot,
+            musicocean, track_repo, user_repo, delivery_repo, i18n
+        )
     finally:
         _in_flight.discard(inline_message_id)
 
@@ -53,6 +58,7 @@ async def _deliver(
         musicocean: TelegramMusicOceanClient,
         track_repo: TrackRepository,
         user_repo: UserRepository,
+        delivery_repo: DeliveryRepository,
         i18n: I18nContext,
 ) -> None:
     db_track = await track_repo.get_track(ref.track_id, ref.engine)
@@ -63,6 +69,16 @@ async def _deliver(
                 inline_message_id=inline_message_id
             )
             logger.info(f"Successfully sent cached track #{ref.engine.value} {ref.track_id}")
+            await delivery_repo.log_delivery(
+                user_id=requester.id,
+                provider=ref.engine,
+                external_id=ref.track_id,
+                file_id=db_track.telegram_file_id,
+                file_unique_id=db_track.telegram_file_unique_id,
+                served_from=ServedFrom.CACHE,
+                context=ref.download_context,
+                entity_type=ref.entity_type,
+            )
         except TelegramBadRequest as e:
             logger.warning(f"edit failed for cached {ref.track_id}: {e.message}")
         return
@@ -102,6 +118,19 @@ async def _deliver(
             inline_message_id=inline_message_id
         )
         logger.info(f"Successfully sent track #{ref.engine.value} {ref.track_id}")
+        await delivery_repo.log_delivery(
+            user_id=requester.id,
+            provider=ref.engine,
+            external_id=ref.track_id,
+            file_id=file_id,
+            file_unique_id=cached.file_unique_id,
+            served_from=ServedFrom.FRESH,
+            context=ref.download_context,
+            entity_type=ref.entity_type,
+            source_provider=cached.source_engine,
+            source_id=cached.source_id,
+            download_speed=cached.download_speed,
+        )
     except TelegramBadRequest as e:
         logger.warning(f"edit failed for {ref.track_id}: {e.message}")
 

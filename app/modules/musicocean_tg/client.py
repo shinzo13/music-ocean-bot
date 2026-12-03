@@ -204,7 +204,8 @@ class TelegramMusicOceanClient(MusicOceanClient):
                 return CachedTrack(
                     track_id=track_id,
                     file_id=cached[track_id].telegram_file_id,  # noqa
-                    file_unique_id=cached[track_id].telegram_file_unique_id  # noqa
+                    file_unique_id=cached[track_id].telegram_file_unique_id,  # noqa
+                    from_cache=True
                 )
             worker = await self._acquire_worker()
             msg, source_engine, source_id, speed = await self._upload_track(engine, track_id, worker)
