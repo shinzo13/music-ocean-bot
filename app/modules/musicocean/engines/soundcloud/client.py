@@ -100,6 +100,9 @@ class SoundCloudClient(BaseEngineClient):
             path=str(track_id),
             antibot=True
         )
+        # a deleted track comes back as an empty object, not as an error
+        if not raw_track.get("id"):
+            raise SoundCloudDataException(f"no track {track_id}")
         return SoundCloudTrackPreview.from_dict(raw_track)
 
     async def search_tracks(self, query: str) -> list[SoundCloudTrackPreview]:
