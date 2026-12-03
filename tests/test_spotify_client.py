@@ -7,12 +7,15 @@ from app.modules.musicocean.engines.spotify.exceptions import (
     SpotifyAPIException,
     SpotifyAuthException,
     SpotifyDataException,
+    SpotifyRateLimitException,
 )
 
 
 class FakeResp:
-    def __init__(self, payload):
+    def __init__(self, payload, status=200, headers=None):
         self._payload = payload
+        self.status = status
+        self.headers = headers or {}
 
     async def __aenter__(self):
         return self
@@ -33,7 +36,8 @@ class FakeSession:
 
     def get(self, url, headers=None, params=None):
         self.get_calls.append({"url": url, "headers": headers, "params": params})
-        return FakeResp(self.get_responses.pop(0))
+        response = self.get_responses.pop(0)
+        return response if isinstance(response, FakeResp) else FakeResp(response)
 
     def post(self, url, headers=None, data=None):
         self.post_calls.append({"url": url, "headers": headers, "data": data})
@@ -78,6 +82,13 @@ async def test_get_403_raises_api_exception():
     )
     with pytest.raises(SpotifyAPIException):
         await client._get("playlists/x/tracks")
+
+
+async def test_get_429_raises_rate_limit_with_retry_after():
+    client = make_client(get_responses=[FakeResp({}, status=429, headers={"Retry-After": "13379"})])
+    with pytest.raises(SpotifyRateLimitException) as e:
+        await client._get("tracks/1")
+    assert e.value.retry_after == 13379
 
 
 async def test_get_401_refreshes_token_and_retries():

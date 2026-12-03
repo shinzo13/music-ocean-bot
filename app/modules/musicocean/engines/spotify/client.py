@@ -14,7 +14,7 @@ from app.modules.musicocean.engines.spotify.enums import SpotifySearchType
 from app.modules.musicocean.engines.spotify.exceptions import (
     SpotifyAuthException,
     SpotifyDataException,
-    SpotifyException, SpotifyAPIException,
+    SpotifyException, SpotifyAPIException, SpotifyRateLimitException,
 )
 from app.modules.musicocean.engines.spotify.models import (
     SpotifyAlbum,
@@ -138,6 +138,8 @@ class SpotifyClient(BaseEngineClient):
                 headers=self._auth_headers,
                 params={k: v for k, v in params.items() if v is not None},
         ) as resp:
+            if resp.status == 429:
+                raise SpotifyRateLimitException(int(resp.headers.get("Retry-After") or 60))
             data = await resp.json()
 
         if "error" in data:
