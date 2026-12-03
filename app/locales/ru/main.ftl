@@ -150,6 +150,11 @@ not-recognized = <i>Не распознано!</i>
 ## support / errors
 error-track-unavailable = Трек недоступен для загрузки.
 error-track-too-large = Файл больше 50 МБ — телеграм не пропускает такие. Обычно это длинная запись, а не трек.
+error-rate-limited = { $provider } временно ограничил запросы бота. Попробуй через { $wait } или выбери другой источник в настройках.
+error-rate-limited-title = { $provider } временно недоступен
+error-rate-limited-description = Попробуй через { $wait } или выбери другой источник
+wait-minutes = { $n } мин
+wait-hours = { $n } ч
 support-hint = Если проблема осталась — напиши в поддержку @koshkesupportbot
 
 ## support menu

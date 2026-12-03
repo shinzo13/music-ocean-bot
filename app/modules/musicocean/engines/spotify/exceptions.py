@@ -1,5 +1,5 @@
 from app.modules.musicocean.exceptions import ProviderException, ProviderDataException, ProviderAuthException, \
-    ProviderAPIException
+    ProviderAPIException, ProviderRateLimitException
 
 
 class SpotifyException(ProviderException):
@@ -8,12 +8,11 @@ class SpotifyException(ProviderException):
 class SpotifyAPIException(ProviderAPIException):
     pass
 
-class SpotifyRateLimitException(SpotifyAPIException):
-    """Spotify wants us gone for retry_after seconds, which can be hours."""
-
+class SpotifyRateLimitException(SpotifyAPIException, ProviderRateLimitException):
     def __init__(self, retry_after: int):
-        super().__init__(f"Spotify rate limit, retry after {retry_after}s")
-        self.retry_after = retry_after
+        ProviderRateLimitException.__init__(
+            self, f"Spotify rate limit, retry after {retry_after}s", retry_after
+        )
 
 class SpotifyAuthException(ProviderAuthException):
     pass

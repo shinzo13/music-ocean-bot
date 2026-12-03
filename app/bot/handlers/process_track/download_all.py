@@ -11,12 +11,14 @@ from dishka import FromDishka
 from app.bot.utils.admin_notify import notify_admins_group
 from app.bot.utils.batch_guard import BatchBusy, UserBatchBusy, batch_guard
 from app.bot.utils.get_engine_emoji import get_engine_emoji
+from app.bot.utils.rate_limit import rate_limit_text
 from app.bot.utils.save_track import save_track_with_source
 from app.config.settings import settings
 from app.database.models.download_context import DownloadContext, EntityType, DownloadMode
 from app.database.models.enums import ServedFrom
 from app.database.repositories import DeliveryRepository, TrackRepository, UserRepository
 from app.modules.musicocean.enums import Engine
+from app.modules.musicocean.exceptions import ProviderRateLimitException
 from app.modules.musicocean_tg import TelegramMusicOceanClient
 from app.modules.musicocean_tg.utils import prefix_to_engine
 
@@ -80,6 +82,8 @@ async def handle_deeplink(
                 delivery_repo=delivery_repo,
                 i18n=i18n,
             )
+    except ProviderRateLimitException as e:
+        await message.answer(rate_limit_text(i18n, engine, e))
     except UserBatchBusy:
         await message.answer(i18n.get('batch-already-running'))
     except BatchBusy:

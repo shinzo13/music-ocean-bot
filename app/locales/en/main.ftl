@@ -153,6 +153,11 @@ not-recognized = <i>Not recognized!</i>
 ## support / errors
 error-track-unavailable = This track is unavailable for download.
 error-track-too-large = The file is over 50 MB — telegram won't take it. That's usually a long recording rather than a track.
+error-rate-limited = { $provider } is limiting the bot's requests for now. Try again in { $wait } or pick another source in the settings.
+error-rate-limited-title = { $provider } is unavailable for now
+error-rate-limited-description = Try again in { $wait } or pick another source
+wait-minutes = { $n } min
+wait-hours = { $n } h
 support-hint = Still not working? Contact support @koshkesupportbot
 
 ## support menu

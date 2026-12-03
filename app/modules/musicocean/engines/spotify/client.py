@@ -1,4 +1,5 @@
 import base64
+import math
 import time
 from typing import Optional
 
@@ -43,6 +44,8 @@ class SpotifyClient(BaseEngineClient):
         self.session: Optional[ClientSession] = None
         self._access_token: Optional[str] = None
         self._token_expires_at: float = 0.0
+        # asking again while banned only gets the ban extended
+        self._banned_until: float = 0.0
 
     async def setup(self):
         self.session = ClientSession(raise_for_status=False)
@@ -132,6 +135,9 @@ class SpotifyClient(BaseEngineClient):
         return data["access_token"]
 
     async def _get(self, path: str, **params) -> dict:
+        banned_for = self._banned_until - time.monotonic()
+        if banned_for > 0:
+            raise SpotifyRateLimitException(math.ceil(banned_for))
         await self._ensure_token()
         async with self.session.get(
                 f"{SPOTIFY_API_BASE}/{path}",
@@ -139,7 +145,10 @@ class SpotifyClient(BaseEngineClient):
                 params={k: v for k, v in params.items() if v is not None},
         ) as resp:
             if resp.status == 429:
-                raise SpotifyRateLimitException(int(resp.headers.get("Retry-After") or 60))
+                retry_after = int(resp.headers.get("Retry-After") or 60)
+                self._banned_until = time.monotonic() + retry_after
+                logger.warning(f"Spotify rate limit, banned for {retry_after}s")
+                raise SpotifyRateLimitException(retry_after)
             data = await resp.json()
 
         if "error" in data:

@@ -91,6 +91,16 @@ async def test_get_429_raises_rate_limit_with_retry_after():
     assert e.value.retry_after == 13379
 
 
+async def test_banned_client_does_not_ask_again():
+    client = make_client(get_responses=[FakeResp({}, status=429, headers={"Retry-After": "600"})])
+    with pytest.raises(SpotifyRateLimitException):
+        await client._get("tracks/1")
+    with pytest.raises(SpotifyRateLimitException) as e:
+        await client._get("tracks/2")
+    assert len(client.session.get_calls) == 1
+    assert 0 < e.value.retry_after <= 600
+
+
 async def test_get_401_refreshes_token_and_retries():
     client = make_client(
         get_responses=[

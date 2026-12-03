@@ -5,6 +5,7 @@ from aiogram.types import InlineQuery
 from aiogram_i18n import I18nContext
 from dishka import FromDishka
 
+from app.bot.utils.rate_limit import rate_limited_result
 from app.bot.utils.search_results import (
     get_track_results, not_supported_result
 )
@@ -12,6 +13,7 @@ from app.config.log import get_logger
 from app.config.settings import settings
 from app.database.models import User as DatabaseUser
 from app.modules.musicocean.enums.engine import Engine
+from app.modules.musicocean.exceptions import ProviderRateLimitException
 from app.modules.musicocean_tg import TelegramMusicOceanClient
 
 logger = get_logger(__name__)
@@ -57,21 +59,26 @@ async def inline_query(
         )
         return
 
-    match entity_type:
-        case "track":
-            tracks = [await musicocean.get_track(engine, entity_id)]
-            ctx = "l"
-        case "album":
-            tracks = await musicocean.get_album_tracks(engine, entity_id)
-            ctx = "ea"
-        case "artist":
-            tracks = await musicocean.get_artist_tracks(engine, entity_id)
-            ctx = "er"
-        case "playlist":
-            tracks = await musicocean.get_playlist_tracks(engine, entity_id)
-            ctx = "ep"
-        case "" | _:
-            return
+    try:
+        match entity_type:
+            case "track":
+                tracks = [await musicocean.get_track(engine, entity_id)]
+                ctx = "l"
+            case "album":
+                tracks = await musicocean.get_album_tracks(engine, entity_id)
+                ctx = "ea"
+            case "artist":
+                tracks = await musicocean.get_artist_tracks(engine, entity_id)
+                ctx = "er"
+            case "playlist":
+                tracks = await musicocean.get_playlist_tracks(engine, entity_id)
+                ctx = "ep"
+            case "" | _:
+                return
+    except ProviderRateLimitException as e:
+        logger.warning(f"{engine} link search rate limited: {e!r}")
+        await query.answer(rate_limited_result(i18n, engine, e), cache_time=0)
+        return
 
     await query.answer(
         await get_track_results(
