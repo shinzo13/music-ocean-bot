@@ -209,9 +209,15 @@ class SoundCloudClient(BaseEngineClient):
                 source += chunk
 
         if track.cover_url:
-            async with self.session.get(track.cover_url) as resp:
-                cover = await resp.read()
-                track.cover = cover
+            cover_url = track.cover_url
+            large_cover_url = cover_url.replace("-t300x300.", "-t500x500.")
+            async with self.session.get(large_cover_url) as resp:
+                if resp.ok:
+                    track.cover = await resp.read()
+            if track.cover is None and large_cover_url != cover_url:
+                async with self.session.get(cover_url) as resp:
+                    if resp.ok:
+                        track.cover = await resp.read()
 
         track.content = await asyncio.to_thread(
             write_mp3_tags,

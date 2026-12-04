@@ -2,9 +2,6 @@ import io
 
 from PIL import Image
 
-SIZE = 320
-
-
 def _trim_black_borders(img: Image.Image) -> Image.Image:
     # yt bakes letterbox/pillarbox bars into thumbnails of non-16:9 videos;
     # keep only the region that has any non-near-black pixels
@@ -15,7 +12,7 @@ def _trim_black_borders(img: Image.Image) -> Image.Image:
     return img
 
 
-def square_cover(image: bytes) -> bytes:
+def square_cover(image: bytes, size: int = 320) -> bytes:
     img = Image.open(io.BytesIO(image)).convert("RGB")
     img = _trim_black_borders(img)
     w, h = img.size
@@ -26,8 +23,8 @@ def square_cover(image: bytes) -> bytes:
         (w + side) // 2,
         (h + side) // 2,
     ))
-    if side > SIZE:
-        img = img.resize((SIZE, SIZE), Image.LANCZOS)
+    if side > size:
+        img = img.resize((size, size), Image.LANCZOS)
     buf = io.BytesIO()
     img.save(buf, "JPEG", quality=88)
     return buf.getvalue()
