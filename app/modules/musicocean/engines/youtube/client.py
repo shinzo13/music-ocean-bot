@@ -181,7 +181,7 @@ class YoutubeClient(BaseEngineClient):
                 async with self.session.get(cover_url) as fallback:
                     cover = await fallback.read()
         # yt thumbs are 16:9 with baked-in bars — trim them and crop to square
-        cover = await asyncio.to_thread(square_cover, cover)
+        cover = await asyncio.to_thread(square_cover, cover, 1024)
         track = YoutubeTrack(
             id=track_id,
             title=info.title,
@@ -190,7 +190,7 @@ class YoutubeClient(BaseEngineClient):
             duration=info.duration,
             cover=cover
         )
-        logger.debug("yt: writing id3")
+        logger.debug("yt: writing M4A tags")
         track.content = await asyncio.to_thread(write_mp4_tags, track, raw, watermark)
         logger.debug("yt: finished")
         return track

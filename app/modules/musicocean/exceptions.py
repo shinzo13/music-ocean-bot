@@ -22,4 +22,8 @@ class ProviderDataException(ProviderException):
     pass
 
 class ProviderRateLimitException(ProviderException):
-    pass
+    """The provider wants us gone for retry_after seconds, which can be hours."""
+
+    def __init__(self, message: str = "", retry_after: int = 60):
+        super().__init__(message)
+        self.retry_after = retry_after

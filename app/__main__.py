@@ -16,10 +16,10 @@ from app.bot.handlers import (
 )
 from app.bot.middlewares import DatabaseMiddleware
 from app.bot.middlewares.locale_middleware import LocaleMiddleware, PatchedManager
+from app.catalog import CatalogResolver
 from app.config.log import setup_logging, get_logger
 from app.config.settings import settings
 from app.database.core import create_engine, add_env_admins, initialize_dynamic_settings
-from app.database.models.base import Base
 from app.di.container import setup_container
 
 
@@ -48,6 +48,8 @@ async def main():
 
     container = setup_container()
     setup_dishka_aiogram(container=container, router=dp, auto_inject=True)
+    # starts filling in the catalog for what people download
+    await container.get(CatalogResolver)
 
     dp.update.outer_middleware(DatabaseMiddleware())
 

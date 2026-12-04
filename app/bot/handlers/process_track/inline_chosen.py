@@ -6,7 +6,7 @@ from dishka import FromDishka
 from app.bot.handlers.process_track.deliver import deliver_track, is_in_flight
 from app.bot.utils.track_ref import parse_track_ref
 from app.config.log import get_logger
-from app.database.repositories import TrackRepository, UserRepository
+from app.database.repositories import DeliveryRepository, TrackRepository, UserRepository
 from app.modules.musicocean_tg import TelegramMusicOceanClient
 
 logger = get_logger(__name__)
@@ -21,6 +21,7 @@ async def idklol(
         musicocean: FromDishka[TelegramMusicOceanClient],
         track_repo: FromDishka[TrackRepository],
         user_repo: FromDishka[UserRepository],
+        delivery_repo: FromDishka[DeliveryRepository],
         i18n: I18nContext,
 ):
     # logged before anything is parsed: telegram delivering no update at all and
@@ -37,7 +38,7 @@ async def idklol(
 
     await deliver_track(
         ref, chosen.inline_message_id, chosen.from_user,
-        bot, musicocean, track_repo, user_repo, i18n
+        bot, musicocean, track_repo, user_repo, delivery_repo, i18n
     )
 
 
@@ -48,6 +49,7 @@ async def download_button(
         musicocean: FromDishka[TelegramMusicOceanClient],
         track_repo: FromDishka[TrackRepository],
         user_repo: FromDishka[UserRepository],
+        delivery_repo: FromDishka[DeliveryRepository],
         i18n: I18nContext,
 ):
     """The manual path. Telegram feeds chosen_inline_result only for a share of
@@ -66,7 +68,7 @@ async def download_button(
     await callback.answer()
     await deliver_track(
         ref, callback.inline_message_id, callback.from_user,
-        bot, musicocean, track_repo, user_repo, i18n
+        bot, musicocean, track_repo, user_repo, delivery_repo, i18n
     )
 
 

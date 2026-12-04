@@ -2,6 +2,7 @@ import asyncio
 import time
 from typing import Optional, AsyncGenerator
 
+from aiohttp import ClientError
 from aiogram.client.default import DefaultBotProperties
 from aiogram.enums.parse_mode import ParseMode
 from aiogram.exceptions import TelegramBadRequest
@@ -15,6 +16,9 @@ from app.modules.musicocean.engines.shared.models import BaseTrackPreview
 from app.modules.musicocean.engines.soundcloud.exceptions import SoundCloudSnippetException
 from app.modules.musicocean.engines.youtube.exceptions import YoutubeBlockedException
 from app.modules.musicocean.enums.engine import Engine
+from app.modules.musicocean.utils.id3 import write_mp3_tags
+from app.modules.musicocean.utils.id3.write_mp4_tags import replace_mp4_cover
+from app.modules.musicocean.utils.square_cover import square_cover
 from app.modules.musicocean_tg.models.cached_track import CachedTrack
 from app.modules.musicocean_tg.utils import engine_to_prefix
 from app.modules.musicocean_tg.worker import TelegramWorker
@@ -115,11 +119,28 @@ class TelegramMusicOceanClient(MusicOceanClient):
 
         dl_engine = source_engine or engine
         if cover_override:
-            thumbnail = URLInputFile(cover_override)
-        elif dl_engine == Engine.YOUTUBE and track.cover:
-            # yt client pre-crops its 16:9 thumb into square 320px bytes
-            thumbnail = BufferedInputFile(file=track.cover, filename="cover.jpg")
-        else:
+            try:
+                async with self.spotify.session.get(cover_override) as response:
+                    response.raise_for_status()
+                    cover = await response.read()
+                cover = await asyncio.to_thread(square_cover, cover, 1024)
+                if dl_engine == Engine.YOUTUBE:
+                    track.content = await asyncio.to_thread(replace_mp4_cover, track.content, cover)
+                else:
+                    track.cover = cover
+                    track.content = await asyncio.to_thread(write_mp3_tags, track, track.content)
+                track.cover = cover
+            except (ClientError, TimeoutError, OSError) as exc:
+                logger.warning(f"Spotify cover unavailable for {track_id}: {exc}")
+
+        thumbnail = None
+        if track.cover:
+            try:
+                cover = await asyncio.to_thread(square_cover, track.cover)
+                thumbnail = BufferedInputFile(file=cover, filename="cover.jpg")
+            except OSError:
+                pass
+        if thumbnail is None and track.cover_url:
             thumbnail = URLInputFile(track.cover_url)
 
         if len(track.content) > UPLOAD_LIMIT:
@@ -129,10 +150,11 @@ class TelegramMusicOceanClient(MusicOceanClient):
                 f"{track.artist_name} - {track.title} is {len(track.content) / 1048576:.0f} MB"
             )
 
+        extension = "m4a" if dl_engine == Engine.YOUTUBE else "mp3"
         logger.debug(f"uploading track {track_id}")
         msg = await executor.send_audio(
             self.channel_id,
-            audio=BufferedInputFile(file=track.content, filename=f"{track.artist_name} – {track.title}.mp3"),
+            audio=BufferedInputFile(file=track.content, filename=f"{track.artist_name} – {track.title}.{extension}"),
             title=track.title,
             thumbnail=thumbnail,
             performer=track.artist_name,
@@ -204,7 +226,8 @@ class TelegramMusicOceanClient(MusicOceanClient):
                 return CachedTrack(
                     track_id=track_id,
                     file_id=cached[track_id].telegram_file_id,  # noqa
-                    file_unique_id=cached[track_id].telegram_file_unique_id  # noqa
+                    file_unique_id=cached[track_id].telegram_file_unique_id,  # noqa
+                    from_cache=True
                 )
             worker = await self._acquire_worker()
             msg, source_engine, source_id, speed = await self._upload_track(engine, track_id, worker)

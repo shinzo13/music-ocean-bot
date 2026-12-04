@@ -1,3 +1,4 @@
+from .delivery_repository import DeliveryRepository
 from .dynamic_settigns_repository import DynamicSettingsRepository
 from .track_repository import TrackRepository
 from .user_repository import UserRepository

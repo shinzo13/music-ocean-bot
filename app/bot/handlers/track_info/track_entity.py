@@ -7,9 +7,10 @@ from dishka import FromDishka
 
 from app.bot.callbacks.track_entity_callback import TrackEntity, TrackEntityCallback
 from app.bot.keyboards.entity_keyboard import entity_keyboard
+from app.bot.utils.rate_limit import rate_limit_text
 from app.config.log import get_logger
 from app.modules.musicocean.enums import Engine
-from app.modules.musicocean.exceptions import MusicOceanException
+from app.modules.musicocean.exceptions import MusicOceanException, ProviderRateLimitException
 from app.modules.musicocean_tg import TelegramMusicOceanClient
 from app.modules.musicocean_tg.utils import prefix_to_engine
 
@@ -52,6 +53,9 @@ async def track_entity(
 
     try:
         track = await musicocean.get_track(engine, track_id)
+    except ProviderRateLimitException as e:
+        await callback.answer(rate_limit_text(i18n, engine, e), show_alert=True)
+        return
     except MusicOceanException as e:
         # an engine that cannot even describe its own track (youtube) says so in
         # the alert rather than leaving the button looking broken
@@ -72,6 +76,9 @@ async def track_entity(
             await musicocean.get_album(engine, entity_id) if is_album
             else await musicocean.get_artist(engine, entity_id)
         )
+    except ProviderRateLimitException as e:
+        await callback.answer(rate_limit_text(i18n, engine, e), show_alert=True)
+        return
     except Exception as e:  # noqa: BLE001 — an engine may not implement this at all
         logger.warning(f"{callback_data.entity} lookup failed on {engine.value} {entity_id}: {e!r}")
         await callback.answer(i18n.get('entity-not-available'), show_alert=True)

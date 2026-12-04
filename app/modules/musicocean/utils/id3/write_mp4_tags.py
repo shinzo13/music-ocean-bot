@@ -1,5 +1,7 @@
-import av
 import io
+
+import av
+from mutagen.mp4 import MP4, MP4Cover
 
 from app.modules.musicocean.engines.shared.models import BaseTrack
 
@@ -26,4 +28,13 @@ def write_mp4_tags(track: BaseTrack, source: bytes, watermark: str | None = None
                 packet.stream = out_stream
                 out_container.mux(packet)
 
-    return out_buf.getvalue()
+    content = out_buf.getvalue()
+    return replace_mp4_cover(content, track.cover) if track.cover else content
+
+
+def replace_mp4_cover(source: bytes, cover: bytes) -> bytes:
+    buf = io.BytesIO(source)
+    audio = MP4(buf)
+    audio["covr"] = [MP4Cover(cover, imageformat=MP4Cover.FORMAT_JPEG)]
+    audio.save(buf)
+    return buf.getvalue()

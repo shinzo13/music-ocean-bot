@@ -4,9 +4,11 @@ from dishka import Provider, Scope, provide
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from app.bot.utils.admin_notify import notify_admins
+from app.catalog import CatalogResolver
 from app.config.settings import settings
 from app.database.core import create_engine, create_session_factory
-from app.database.repositories import UserRepository, TrackRepository, DynamicSettingsRepository
+from app.database.repositories import UserRepository, TrackRepository, DynamicSettingsRepository, \
+    DeliveryRepository
 from app.modules.musicocean.enums import Engine
 from app.modules.musicocean_tg import TelegramMusicOceanClient
 
@@ -78,6 +80,21 @@ class TelegramMusicOceanClientProvider(Provider):
 
         # await client.close()
 
+    @provide(scope=Scope.APP)
+    async def provide_catalog_resolver(
+            self,
+            session_factory: async_sessionmaker[AsyncSession],
+            musicocean: TelegramMusicOceanClient
+    ) -> AsyncIterator[CatalogResolver]:
+        resolver = CatalogResolver(
+            session_factory,
+            spotify=musicocean.spotify,
+            soundcloud=musicocean.soundcloud
+        )
+        resolver.start()
+        yield resolver
+        await resolver.close()
+
 
 class DatabaseProvider(Provider):
     @provide(scope=Scope.APP)
@@ -100,6 +117,10 @@ class DatabaseProvider(Provider):
     @provide(scope=Scope.REQUEST)
     def get_track_repository(self, session: AsyncSession) -> TrackRepository:
         return TrackRepository(session)
+
+    @provide(scope=Scope.REQUEST)
+    def get_delivery_repository(self, session: AsyncSession, resolver: CatalogResolver) -> DeliveryRepository:
+        return DeliveryRepository(session, resolver)
 
     @provide(scope=Scope.REQUEST)
     def get_dynamic_settings_repository(self, session: AsyncSession) -> DynamicSettingsRepository:

@@ -11,11 +11,14 @@ from dishka import FromDishka
 from app.bot.utils.admin_notify import notify_admins_group
 from app.bot.utils.batch_guard import BatchBusy, UserBatchBusy, batch_guard
 from app.bot.utils.get_engine_emoji import get_engine_emoji
+from app.bot.utils.rate_limit import rate_limit_text
 from app.bot.utils.save_track import save_track_with_source
 from app.config.settings import settings
 from app.database.models.download_context import DownloadContext, EntityType, DownloadMode
-from app.database.repositories import TrackRepository, UserRepository
+from app.database.models.enums import ServedFrom
+from app.database.repositories import DeliveryRepository, TrackRepository, UserRepository
 from app.modules.musicocean.enums import Engine
+from app.modules.musicocean.exceptions import ProviderRateLimitException
 from app.modules.musicocean_tg import TelegramMusicOceanClient
 from app.modules.musicocean_tg.utils import prefix_to_engine
 
@@ -48,6 +51,7 @@ async def handle_deeplink(
         musicocean: FromDishka[TelegramMusicOceanClient],
         track_repo: FromDishka[TrackRepository],
         user_repo: FromDishka[UserRepository],
+        delivery_repo: FromDishka[DeliveryRepository],
         i18n: I18nContext,
 ):
     # anonymous senders (posting as a channel) have no from_user; use the
@@ -75,8 +79,11 @@ async def handle_deeplink(
                 musicocean=musicocean,
                 track_repo=track_repo,
                 user_repo=user_repo,
+                delivery_repo=delivery_repo,
                 i18n=i18n,
             )
+    except ProviderRateLimitException as e:
+        await message.answer(rate_limit_text(i18n, engine, e))
     except UserBatchBusy:
         await message.answer(i18n.get('batch-already-running'))
     except BatchBusy:
@@ -92,6 +99,7 @@ async def download_entity(
         musicocean: TelegramMusicOceanClient,
         track_repo: TrackRepository,
         user_repo: UserRepository,
+        delivery_repo: DeliveryRepository,
         i18n: I18nContext,
 ):
     if engine in (Engine.DEEZER, Engine.SOUNDCLOUD):
@@ -147,6 +155,15 @@ async def download_entity(
         entity_id, sender, id_label
     )
 
+    batch = await delivery_repo.start_batch(
+        user_id=sender.id,
+        provider=engine,
+        entity_type=entity_kind,
+        external_id=entity_id,
+        title=group_title,
+        track_count=len(tracks),
+    )
+
     failed = 0
     async for track in musicocean.download_tracks(
             engine,
@@ -158,12 +175,14 @@ async def download_entity(
             continue
         # one bad track (stale file_id, network hiccup) must not kill the batch
         try:
+            served_from = ServedFrom.CACHE if track.from_cache else ServedFrom.FRESH
             try:
                 sent = await answer_audio_retrying(message, track.file_id)
             except TelegramBadRequest:
                 # cached file_id went stale (e.g. legacy worker upload) — re-fetch
                 # fresh through a worker (not the main bot) and refresh the cached row
                 fresh = await musicocean.redownload_track(engine, track.track_id)
+                track, served_from = fresh, ServedFrom.FRESH
                 sent = await answer_audio_retrying(message, fresh.file_id)
                 await track_repo.update_file(
                     track.track_id, engine,
@@ -183,9 +202,25 @@ async def download_entity(
                 entity_type=entity_kind,
                 download_mode=DownloadMode.MULTI
             )
+            await delivery_repo.log_delivery(
+                user_id=sender.id,
+                provider=engine,
+                external_id=track.track_id,
+                file_id=sent.audio.file_id,
+                file_unique_id=sent.audio.file_unique_id,
+                served_from=served_from,
+                context=DownloadContext.ENTITY,
+                entity_type=entity_kind,
+                batch_id=batch.id,
+                source_provider=track.source_engine,
+                source_id=track.source_id,
+                download_speed=track.download_speed,
+            )
         except Exception as e:
             failed += 1
             logger.warning(f"skipping track {track.track_id} in batch: {e}")
+
+    await delivery_repo.finish_batch(batch, failed)
 
     done_text = i18n.get('downloaded')
     if failed:

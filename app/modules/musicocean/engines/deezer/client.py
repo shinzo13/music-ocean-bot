@@ -295,7 +295,7 @@ class DeezerClient(BaseEngineClient):
             return await decrypt_track(resp, track.id)
 
     async def _download_cover(self, cover_url: str):
-        async with self.session.get(cover_url) as resp:
+        async with self.session.get(cover_url, params={"size": "xl"}) as resp:
             resp.raise_for_status()
             return await resp.read()
 
